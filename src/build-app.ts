@@ -1,0 +1,111 @@
+import { z } from "zod";
+import {
+  App,
+  NotFoundError,
+  rateLimit,
+  requestId,
+  secureHeaders,
+} from "@daloyjs/core";
+
+/**
+ * Build the application as a pure factory.
+ *
+ * Keeping this separate from `serve(app, ...)` lets `deno test` and the
+ * OpenAPI dump script reuse the same `App` without booting an HTTP listener
+ * as a side effect.
+ */
+export function buildApp(): App {
+  const app = new App({
+    bodyLimitBytes: 1024 * 1024,
+    requestTimeoutMs: 5_000,
+    production: Deno.env.get("DENO_ENV") === "production",
+    // Reverse-proxy posture. When the app runs behind a trusted edge proxy
+    // (Railway, Render, Fly, Heroku, a single nginx / load balancer), set the
+    // TRUST_PROXY_HOPS env var to the number of proxy hops in front of it — a
+    // single PaaS edge is 1. DaloyJS then reads the real client IP from the
+    // matching X-Forwarded-For slot (used by rateLimit, requestId, and audit
+    // logs). Leave it unset when the app is exposed directly to the public
+    // internet: DaloyJS refuses to honor spoofable X-Forwarded-* headers
+    // (returning 500 on the first forwarded request) rather than trust a
+    // header an attacker can set. See the DaloyJS deployment guide for the
+    // per-platform hop counts.
+    ...(Deno.env.get("TRUST_PROXY_HOPS")
+      ? { behindProxy: { hops: Number(Deno.env.get("TRUST_PROXY_HOPS")) } }
+      : {}),
+    // daloy-minimal:strip-start docs
+    // Auto-mounted docs (when `docs: true`):
+    //   GET /openapi.json — OpenAPI 3.1 spec (JSON)
+    //   GET /openapi.yaml — OpenAPI 3.1 spec (YAML, served inline as text/yaml)
+    //   GET /docs         — Scalar API reference UI that loads the spec
+    // Customize via `docs: { openapiYamlPath: false }` to disable the YAML route.
+    // `info.title` / `info.version` are pulled from deno.json by default;
+    // set `openapi.info` here to override them.
+    openapi: {
+      // Advertise the public origin so the Scalar "Try it" panel calls the
+      // deployed URL (and stays within the connect-src 'self' CSP) instead of
+      // localhost. Resolves PUBLIC_URL, then Railway's injected domain, then
+      // the local dev port.
+      servers: [
+        {
+          url:
+            Deno.env.get("PUBLIC_URL") ??
+            (Deno.env.get("RAILWAY_PUBLIC_DOMAIN")
+              ? `https://${Deno.env.get("RAILWAY_PUBLIC_DOMAIN")}`
+              : `http://localhost:${Deno.env.get("PORT") ?? "3000"}`),
+        },
+      ],
+    },
+    docs: true,
+    // daloy-minimal:strip-end docs
+  });
+
+  app.use(requestId());
+  app.use(secureHeaders());
+  app.use(rateLimit({ windowMs: 60_000, max: 120 }));
+
+  app.route({
+    method: "GET",
+    path: "/healthz",
+    operationId: "healthz",
+    tags: ["Ops"],
+    responses: {
+      200: {
+        description: "Service is healthy",
+        body: z.object({ ok: z.literal(true), runtime: z.literal("deno") }),
+      },
+    },
+    handler: async () => ({
+      status: 200,
+      body: { ok: true as const, runtime: "deno" as const },
+    }),
+  });
+
+  // daloy-minimal:strip-start books
+  const Book = z.object({ id: z.string(), title: z.string() });
+  const books = new Map<string, z.infer<typeof Book>>([
+    ["1", { id: "1", title: "Noli Me Tangere" }],
+    ["2", { id: "2", title: "El Filibusterismo" }],
+  ]);
+
+  app.route({
+    method: "GET",
+    path: "/books/:id",
+    operationId: "getBookById",
+    tags: ["Books"],
+    request: { params: z.object({ id: z.string() }) },
+    responses: {
+      200: { description: "Found", body: Book },
+      404: { description: "Not found" },
+    },
+    handler: async ({ params }) => {
+      const book = books.get(params.id);
+      if (!book) throw new NotFoundError(`Book ${params.id} not found`);
+      return { status: 200, body: book };
+    },
+  });
+  // daloy-minimal:strip-end books
+
+  return app;
+}
+
+export default buildApp;

@@ -1,0 +1,24 @@
+{
+  "name": "my-daloy-deno-app",
+  "tasks": {
+    "dev": "deno run --allow-net --allow-env --allow-read --watch src/main.ts",
+    "start": "deno run --allow-net --allow-env --allow-read src/main.ts",
+    "typecheck": "deno check src/main.ts",
+    "test": "deno test --allow-net --allow-env tests/",
+    "gen:openapi": "deno run --allow-net --allow-env --allow-read --allow-write scripts/dump-openapi.ts"
+  },
+  "imports": {
+    "@daloyjs/core": "jsr:@daloyjs/daloy@^0.38.2",
+    "@daloyjs/core/banner": "jsr:@daloyjs/daloy@^0.38.2/banner",
+    "@daloyjs/core/deno": "jsr:@daloyjs/daloy@^0.38.2/deno",
+    "@daloyjs/core/openapi": "jsr:@daloyjs/daloy@^0.38.2/openapi",
+    "zod": "npm:zod@^4.4.3"
+  },
+  "compilerOptions": {
+    "strict": true,
+    "lib": ["deno.window", "deno.unstable"]
+  },
+  "fmt": {
+    "lineWidth": 100
+  }
+}
