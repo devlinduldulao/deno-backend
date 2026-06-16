@@ -41,19 +41,15 @@ export function buildApp(): App {
     // `info.title` / `info.version` are pulled from deno.json by default;
     // set `openapi.info` here to override them.
     openapi: {
-      // Advertise the public origin so the Scalar "Try it" panel calls the
-      // deployed URL (and stays within the connect-src 'self' CSP) instead of
-      // localhost. Resolves PUBLIC_URL, then Railway's injected domain, then
-      // the local dev port.
-      servers: [
-        {
-          url:
-            Deno.env.get("PUBLIC_URL") ??
-            (Deno.env.get("RAILWAY_PUBLIC_DOMAIN")
-              ? `https://${Deno.env.get("RAILWAY_PUBLIC_DOMAIN")}`
-              : `http://localhost:${Deno.env.get("PORT") ?? "3000"}`),
-        },
-      ],
+      // Leave `servers` unset by default so the Scalar "Try it" panel calls
+      // the origin the docs are served from — the deployed URL in production
+      // (Deno Deploy, Railway, etc.) and localhost in dev — which stays within
+      // the connect-src 'self' CSP on every platform with no env var. Set
+      // PUBLIC_URL to pin an absolute server URL when you need one (e.g. for
+      // SDK codegen that runs away from the deployed origin).
+      ...(Deno.env.get("PUBLIC_URL")
+        ? { servers: [{ url: Deno.env.get("PUBLIC_URL")! }] }
+        : {}),
     },
     docs: true,
     // daloy-minimal:strip-end docs
